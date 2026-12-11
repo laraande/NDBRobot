@@ -1,4 +1,8 @@
-# Competition TeleOp
+# Competition TeleOp (catapult, retired)
+
+> **Retired 2026-12-10.** The catapult was replaced by a flywheel. This op mode
+> is now in `archive/catapult-2026/` and is no longer on the robot. The
+> current TeleOp is **"1 Competition Flywheel"** (`teamcode/FlywheelTeleOp.java`).
 
 `teamcode/CompetitionTeleOp.java` — appears on the Driver Station as
 **"1 Competition"**, group **Competition**.
