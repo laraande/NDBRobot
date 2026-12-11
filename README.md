@@ -20,7 +20,7 @@ Code for the FTC robot, written in OnBot Java and run on a REV Control Hub.
 
 | File | What it does |
 |---|---|
-| `FlywheelTeleOp.java` | The driver-controlled program. Shows on the Driver Station as **1 Competition Flywheel**. Gamepad 1 drives; gamepad 2 runs the flywheel (right bumper on/off, D-pad up/down speed, B stop). A is reserved for the feeder, which is not built yet. |
+| `FlywheelTeleOp.java` | The driver-controlled program. Shows on the Driver Station as **1 Competition Flywheel**. Gamepad 1 drives; gamepad 2 runs the flywheel (right bumper on/off, D-pad up/down speed, B stop, hold Y for a max-speed test). Tuning steps in `docs/FLYWHEEL-TUNING.md`. A is reserved for the feeder, which is not built yet. |
 | `AutoLeaveWall.java` | Autonomous: waits, then drives off the wall. Shows as **1 Auto Leave Wall**. |
 | `RobotBringUp.java` | Tests each part of the robot one at a time. Shows as **0 BringUp**. |
 | `MecanumDrive.java` | Drive helper for the four wheels, used by the TeleOp and the autonomous. |

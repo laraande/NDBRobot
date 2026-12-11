@@ -7,6 +7,7 @@ import com.qualcomm.robotcore.hardware.DcMotor;
 import com.qualcomm.robotcore.hardware.DcMotorEx;
 import com.qualcomm.robotcore.hardware.DcMotorSimple;
 import com.qualcomm.robotcore.hardware.VoltageSensor;
+import com.qualcomm.robotcore.util.ElapsedTime;
 
 /**
  * Competition TeleOp for the flywheel robot: driving + flywheel shooter.
@@ -29,7 +30,13 @@ import com.qualcomm.robotcore.hardware.VoltageSensor;
  *   right bumper      flywheel ON / OFF at the target speed
  *   dpad up / down    target speed +/- RPM_STEP (tuning, shown on screen)
  *   B                 flywheel STOP - overrides everything
+ *   Y (hold)          MAX SPEED TEST: full power, shows the real top speed.
+ *                     Testing only, with nothing loaded. Release to go back.
  *   A                 reserved for the FEEDER (not built yet, does nothing)
+ *
+ * The screen also measures each shot: how far the speed dipped when a ball
+ * went through, and how long the wheel took to get back to READY. Use those
+ * to choose a speed (docs/FLYWHEEL-TUNING.md).
  *
  * The target speed resets every time the op mode starts. When you find a good
  * one, write it into TARGET_RPM below and rebuild.
@@ -97,6 +104,13 @@ public class FlywheelTeleOp extends LinearOpMode {
      */
     static final double READY_TOLERANCE_RPM = 100;
 
+    /**
+     * A drop of more than this below the target, after the wheel was READY,
+     * counts as a ball going through. Bigger than READY_TOLERANCE_RPM so
+     * normal wobble at speed is not mistaken for a shot.
+     */
+    static final double SHOT_DIP_RPM = 150;
+
     /** Telemetry refresh, fast enough to watch the speed settle. */
     static final int TELEMETRY_MS = 100;
 
@@ -107,6 +121,23 @@ public class FlywheelTeleOp extends LinearOpMode {
 
     private boolean flywheelOn = false;
     private double targetRpm = TARGET_RPM;
+
+    // --- Max speed test (gamepad 2 Y) ---
+    private boolean maxTest = false;
+    private double maxTestPeakRpm = 0;
+    private String maxTestResult = "not run yet (hold Y)";
+
+    // --- Shot measurement ---
+    /** Times spin-up from the moment the flywheel is turned on or retargeted. */
+    private final ElapsedTime spinUpTimer = new ElapsedTime();
+    /** Times one dip, from the ball arriving until the wheel is READY again. */
+    private final ElapsedTime dipTimer = new ElapsedTime();
+    private boolean spinningUp = false;
+    private boolean inDip = false;
+    private double dipLowestRpm = 0;
+    private String spinUpResult = "-";
+    private String lastShotResult = "none yet";
+    private int shotCount = 0;
 
     @Override
     public void runOpMode() {
@@ -138,6 +169,8 @@ public class FlywheelTeleOp extends LinearOpMode {
 
         // Previous-frame button states, for rising-edge detection.
         boolean pRB = false, pUp = false, pDown = false;
+        boolean wasOn = false;
+        double lastTarget = targetRpm;
         boolean pBack = false, pStart = false;
 
         // Everything from here to the finally block must stay non-blocking.
@@ -182,15 +215,73 @@ public class FlywheelTeleOp extends LinearOpMode {
                     flywheelOn = false;
                 }
 
-                if (flywheelOn) {
+                // Y held = full power, to find the real top speed. B still
+                // wins: it is checked here as well as above.
+                boolean wasMaxTest = maxTest;
+                maxTest = gamepad2.y && !gamepad2.b;
+                if (maxTest && !wasMaxTest) {
+                    maxTestPeakRpm = 0;
+                }
+
+                if (maxTest) {
+                    flywheel.setPower(1.0);
+                } else if (flywheelOn) {
                     flywheel.setVelocity(rpmToTicksPerSec(targetRpm));
                 } else {
                     flywheel.setPower(0);
                 }
 
                 double actualRpm = ticksPerSecToRpm(flywheel.getVelocity());
-                boolean ready = flywheelOn
+                boolean ready = flywheelOn && !maxTest
                         && Math.abs(actualRpm - targetRpm) <= READY_TOLERANCE_RPM;
+
+                if (maxTest) {
+                    maxTestPeakRpm = Math.max(maxTestPeakRpm, actualRpm);
+                } else if (wasMaxTest) {
+                    maxTestResult = String.format("%.0f RPM at %.1f V",
+                            maxTestPeakRpm, battery.getVoltage());
+                }
+
+                // ---------- SHOT MEASUREMENT ----------
+                // Turning on, changing the target, or coming out of the max
+                // test all start a fresh spin-up, so the speed change they
+                // cause is not counted as a shot.
+                boolean freshStart = (flywheelOn && !wasOn)
+                        || targetRpm != lastTarget || wasMaxTest;
+                wasOn = flywheelOn;
+                lastTarget = targetRpm;
+                if (!flywheelOn || maxTest) {
+                    spinningUp = false;
+                    inDip = false;
+                } else {
+                    if (freshStart) {
+                        spinUpTimer.reset();
+                        spinningUp = true;
+                        inDip = false;
+                    }
+                    if (spinningUp && ready) {
+                        spinUpResult = String.format("%.1f s to %.0f RPM",
+                                spinUpTimer.seconds(), targetRpm);
+                        spinningUp = false;
+                    }
+                    if (!spinningUp && !inDip
+                            && actualRpm < targetRpm - SHOT_DIP_RPM) {
+                        inDip = true;
+                        dipLowestRpm = actualRpm;
+                        dipTimer.reset();
+                    }
+                    if (inDip) {
+                        dipLowestRpm = Math.min(dipLowestRpm, actualRpm);
+                        if (ready) {
+                            shotCount++;
+                            lastShotResult = String.format(
+                                    "#%d dipped to %.0f (-%.0f), back in %.2f s",
+                                    shotCount, dipLowestRpm,
+                                    targetRpm - dipLowestRpm, dipTimer.seconds());
+                            inDip = false;
+                        }
+                    }
+                }
 
                 // ---------- FEEDER (gamepad 2 A) ----------
                 // Not built yet: it may be a motor or a servo. When it is:
@@ -213,14 +304,21 @@ public class FlywheelTeleOp extends LinearOpMode {
     private void showTelemetry(MecanumDrive drive, double speed,
                                double actualRpm, boolean ready) {
         String status;
-        if (!flywheelOn) {
+        if (maxTest) {
+            status = "*** MAX SPEED TEST (full power) ***";
+        } else if (!flywheelOn) {
             status = Math.abs(actualRpm) > 50 ? "OFF (coasting down)" : "OFF";
         } else {
-            status = ready ? "READY" : "spinning up...";
+            status = ready ? "READY" : (inDip ? "recovering..." : "spinning up...");
         }
         telemetry.addData("Flywheel", status);
         telemetry.addData("Target", "%.0f RPM  (dpad up/down)", targetRpm);
         telemetry.addData("Actual", "%.0f RPM", actualRpm);
+        telemetry.addData("Spin-up", spinUpResult);
+        telemetry.addData("Last shot", lastShotResult);
+        telemetry.addData("Max test", maxTest
+                ? String.format("peak %.0f RPM so far", maxTestPeakRpm)
+                : maxTestResult);
         telemetry.addData("Feeder", "not fitted yet (A reserved)");
         telemetry.addData("Battery", "%.2f V", battery.getVoltage());
         telemetry.addData("Drive", "%s (%.2f), %s",
