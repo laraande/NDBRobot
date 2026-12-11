@@ -16,13 +16,13 @@ import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
  * set power for a set time. To go further, raise DRIVE_MS. To go faster,
  * raise DRIVE_POWER (but above about 0.5 the wheels start to spin).
  *
- * "Forward" is the end of the robot away from the catapult.
+ * "Forward" is the end of the robot away from where the catapult was mounted.
  *
- * When autonomous ends, "1 Competition" is selected automatically. Press
+ * When autonomous ends, "1 Competition Flywheel" is selected automatically. Press
  * INIT, then START when TeleOp begins.
  */
 @Autonomous(name = "1 Auto Leave Wall", group = "Competition",
-        preselectTeleOp = "1 Competition")
+        preselectTeleOp = "1 Competition Flywheel")
 public class AutoLeaveWall extends LinearOpMode {
 
     static final long   START_DELAY_MS = 2000;  // wait after START before moving

@@ -20,8 +20,14 @@ Code for the FTC robot, written in OnBot Java and run on a REV Control Hub.
 
 | File | What it does |
 |---|---|
-| `CatapultOpMode.java` | The driver-controlled program. Shows on the Driver Station as **TeleOp2026**. Runs the catapult from gamepad 2: A fires, B returns home, D-pad jogs. |
-| `MecanumDrive.java` | Drive helper for the four wheels. Not yet used by `CatapultOpMode`. |
+| `FlywheelTeleOp.java` | The driver-controlled program. Shows on the Driver Station as **1 Competition Flywheel**. Gamepad 1 drives; gamepad 2 runs the flywheel (right bumper on/off, D-pad up/down speed, B stop, hold Y for a max-speed test). Tuning steps in `docs/FLYWHEEL-TUNING.md`. A is reserved for the feeder, which is not built yet. |
+| `AutoLeaveWall.java` | Autonomous: waits, then drives off the wall. Shows as **1 Auto Leave Wall**. |
+| `RobotBringUp.java` | Tests each part of the robot one at a time. Shows as **0 BringUp**. |
+| `MecanumDrive.java` | Drive helper for the four wheels, used by the TeleOp and the autonomous. |
+
+The catapult programs (`CompetitionTeleOp`, `CatapultOpMode`) were retired on
+2026-12-10 when the catapult was replaced by a flywheel. They are kept in
+`archive/catapult-2026/`.
 
 ### Hardware the code expects
 
@@ -29,7 +35,7 @@ These names come from the `2026-2027` configuration on the robot.
 
 | Name | Device | Port |
 |---|---|---|
-| `catapult` | goBILDA motor | Expansion Hub, motor 0 |
+| `flywheel` | goBILDA 6000 RPM motor, **with encoder** | Expansion Hub, motor 0 |
 | `back left` | goBILDA motor | Control Hub, motor 0 |
 | `back right` | goBILDA motor | Control Hub, motor 1 |
 | `front left` | goBILDA motor | Control Hub, motor 2 |

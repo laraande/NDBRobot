@@ -12,7 +12,7 @@ because nothing recorded that it should have been there.
 | Board | Where | Holds |
 |---|---|---|
 | **Control Hub** | Mounted **vertically**, on edge | Four drive motors, the IMU |
-| **Expansion Hub** | Lying flat, below it | The catapult motor |
+| **Expansion Hub** | Lying flat, below it | The flywheel motor |
 
 Two boards because one hub has four motor ports and this robot has five
 motors. They are linked by a cable and act as one system.
@@ -27,11 +27,16 @@ motors. They are linked by a cable and act as one system.
 | Control | 1 | back right wheel | `back right` |
 | Control | 2 | front left wheel | `front left` |
 | Control | 3 | front right wheel | `front right` |
-| Expansion | 0 | catapult | `catapult` |
+| Expansion | 0 | flywheel (goBILDA 6000 RPM) | `flywheel` |
 
 **The names have spaces in them.** `back left`, not `backLeft`. They must
 match the configuration on the Driver Hub exactly or the code cannot find
 the motor. This has already caused one failure.
+
+The shooter's feeder is not built yet. When it is, add it to this table.
+
+The catapult was removed on 2026-12-10 and the flywheel took its port. The
+catapult code is kept in `archive/catapult-2026/`.
 
 The configuration lives on the Driver Hub (three dots -> Configure
 Robot). A copy is kept in `config/2026-2027.xml` for reference, but
@@ -58,8 +63,10 @@ The drive wheels do not use their encoders. The code runs them in
 all four drive motors could have no encoder cables at all and the robot
 would drive perfectly.
 
-The catapult is different. It needs to know where the arm is, to stop at
-the right point and return home. Without an encoder it is blind.
+The flywheel is different. It holds a set speed by reading its encoder
+(`RUN_USING_ENCODER`). Without the encoder cable it cannot measure its
+speed, and the screen will show 0 RPM while the wheel visibly spins.
+The old catapult had the same need, which is how this was found.
 
 **So an encoder fault can hide indefinitely until you build the first
 mechanism that needs one.** That is exactly what happened here.
@@ -126,9 +133,10 @@ about 13.5 V; by the end of a match under load it can be 11.5 V. Motor
 torque follows voltage, so the same commanded power produces noticeably
 less force late in a match.
 
-This matters most for the catapult -- a shot tuned on a fresh battery
-falls short on a tired one. See
-[../CATAPULT-CALIBRATION.md](CATAPULT-CALIBRATION.md).
+The flywheel's velocity control makes up for this as long as the target
+speed is below what a tired battery can reach -- which is why the TeleOp
+caps it at 5000 RPM. The old catapult had no such correction; see
+[CATAPULT-CALIBRATION.md](CATAPULT-CALIBRATION.md).
 
 **Check voltage before trusting a test result.** A mechanism that "stopped
 working" may just be on a flat battery.
