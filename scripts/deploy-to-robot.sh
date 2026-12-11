@@ -31,8 +31,12 @@ hub_pull /sdcard/FIRST/java/src "$BACKUP/src"
 say "Backup saved to $BACKUP"
 
 hub "rm -f $TEAMCODE/*.java" >/dev/null
+# A brand-new Control Hub has no teamcode folder; see build-on-robot.sh.
+hub "mkdir -p $TEAMCODE" >/dev/null
+# Saved through OnBot Java, not adb push: see hub_save in common.sh.
+hub_web
 for f in teamcode/*.java; do
-  hub_push "$f" "$TEAMCODE/"
+  hub_save "$f"
 done
 
 say ""

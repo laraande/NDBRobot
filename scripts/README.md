@@ -50,6 +50,7 @@ That gives them:
 |---|---|
 | `HUB`, `TEAMCODE`, `MATCHLOGS` ... | where things are, named once |
 | `hub "command"` | run a command on the robot |
+| `hub_save` | save a source file onto the robot for building (not `adb push`; see `common.sh`) |
 | `hub_push` / `hub_pull` | copy files to and from it |
 | `require_hub` | stop with a clear message if it is not connected |
 | `hub_web` | reach the robot's web page through adb |
