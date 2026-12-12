@@ -4,8 +4,9 @@ How to choose the flywheel speed in **"1 Competition Flywheel"**
 (`teamcode/FlywheelTeleOp.java`). The speed is the only setting that matters,
 and the only way to find the right one is to shoot.
 
-**Safety first.** Hands clear of the wheel whenever it is on. It coasts for
-several seconds after you turn it off: wait for the screen to say `OFF`, not
+**Safety first.** Hands clear of the wheel whenever it is on. Turning it off
+with the right bumper slows it to a stop in about a second (`STOPPING...`);
+**B** stops it fastest (`STOPPING FAST (B)`). Wait for the screen to say `OFF`, not `STOPPING...` or
 `OFF (coasting down)`, before touching it.
 
 ---
