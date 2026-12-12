@@ -31,6 +31,7 @@ motors. They are linked by a cable and act as one system.
 | Expansion | 1 | (free) | |
 | Expansion | 2 | intake roller, left end (REV Core Hex) | `left intake` |
 | Expansion | 3 | intake roller, right end (REV Core Hex) | `right intake` |
+| Expansion | servo 0 | aim servo, at the top (held at `AIM_POSITION`) | `angle servo` |
 
 **The names have spaces in them.** `back left`, not `backLeft`. They must
 match the configuration on the Driver Hub exactly or the code cannot find
