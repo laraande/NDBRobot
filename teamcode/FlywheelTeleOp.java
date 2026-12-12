@@ -8,6 +8,7 @@ import com.qualcomm.robotcore.hardware.DcMotorEx;
 import com.qualcomm.robotcore.hardware.DcMotorSimple;
 import com.qualcomm.robotcore.hardware.VoltageSensor;
 import com.qualcomm.robotcore.util.ElapsedTime;
+import com.qualcomm.robotcore.util.RobotLog;
 
 /**
  * Competition TeleOp for the flywheel robot: driving + flywheel shooter.
@@ -27,9 +28,10 @@ import com.qualcomm.robotcore.util.ElapsedTime;
  *   start             re-zero the heading (point the robot downfield first)
  *
  * GAMEPAD 2 (operator)
- *   right bumper      flywheel ON / OFF at the target speed
+ *   right bumper      flywheel ON / OFF. OFF slows the wheel to a stop
+ *                     smoothly in about STOP_RAMP_S seconds.
  *   dpad up / down    target speed +/- RPM_STEP (tuning, shown on screen)
- *   B                 flywheel STOP - overrides everything
+ *   B                 flywheel STOP - fastest stop, overrides everything
  *   Y (hold)          MAX SPEED TEST: full power, shows the real top speed.
  *                     Testing only, with nothing loaded. Release to go back.
  *   A                 reserved for the FEEDER (not built yet, does nothing)
@@ -111,6 +113,45 @@ public class FlywheelTeleOp extends LinearOpMode {
      */
     static final double SHOT_DIP_RPM = 150;
 
+    // --- Stopping ---------------------------------------------------------
+    /**
+     * Seconds the right-bumper OFF takes to bring the wheel to a stop.
+     *
+     * ADDED 2026-12-11: with power simply cut, the wheel coasted for a long
+     * time. Now OFF keeps speed control on and lowers the target to 0 over
+     * this many seconds, so the motor pushes back gently and the wheel
+     * follows the target down. Longer if the robot jerks or the wheel slips
+     * on its shaft; shorter for quicker stops.
+     */
+    static final double STOP_RAMP_S = 1.0;
+    /**
+     * The stop keeps going until the wheel is below STOP_DONE_RPM, however
+     * long that takes, up to this backstop. After it the motor brakes instead.
+     *
+     * Learned 2026-12-11 from the FlywheelDiag log: the hub's speed control
+     * takes about 0.6 s to start pushing back, then slows the wheel at about
+     * 3000 RPM/s. The first version cut power at exactly STOP_RAMP_S, when
+     * the wheel was still at 1971 RPM, and it then coasted for 17 s.
+     */
+    static final double STOP_TIMEOUT_S = 4.0;
+    /** Below this the stop is finished and power is cut completely. */
+    static final double STOP_DONE_RPM = 100;
+    /**
+     * The lowest target the stop ramp asks for. NOT 0, on purpose.
+     *
+     * Learned 2026-12-11 from the FlywheelDiag log: with a target of exactly
+     * 0 the hub stops driving the motor at all (power reads 0) and the wheel
+     * coasts. With any target above 0 it pushes back hard. Ending the ramp a
+     * little above 0, and below STOP_DONE_RPM, keeps it braking until the
+     * stop is finished.
+     */
+    static final double STOP_FLOOR_RPM = 50;
+    /**
+     * Below this a hard brake (B) is finished and the motor goes back to
+     * FLOAT, so the next normal stop is not a brake.
+     */
+    static final double STOPPED_RPM = 50;
+
     /** Telemetry refresh, fast enough to watch the speed settle. */
     static final int TELEMETRY_MS = 100;
 
@@ -120,6 +161,18 @@ public class FlywheelTeleOp extends LinearOpMode {
     private VoltageSensor battery;
 
     private boolean flywheelOn = false;
+
+    // --- Stopping ---
+    /** Right bumper OFF: the target is ramping down to 0. */
+    private boolean stopping = false;
+    /** B: the stop skips the gradual ramp and goes straight to the floor. */
+    private boolean stopFast = false;
+    /** Backstop only: a stop ran past STOP_TIMEOUT_S, so the motor brakes. */
+    private boolean braking = false;
+    private double stopFromRpm = 0;
+    private final ElapsedTime stopTimer = new ElapsedTime();
+    private final ElapsedTime diagTimer = new ElapsedTime();
+    private DcMotor.ZeroPowerBehavior zeroPower = DcMotor.ZeroPowerBehavior.FLOAT;
     private double targetRpm = TARGET_RPM;
 
     // --- Max speed test (gamepad 2 Y) ---
@@ -148,8 +201,9 @@ public class FlywheelTeleOp extends LinearOpMode {
         flywheel.setMode(DcMotor.RunMode.STOP_AND_RESET_ENCODER);
         // The hub's own velocity control loop, using the encoder.
         flywheel.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
-        // FLOAT, not BRAKE: a 6000 RPM wheel stopped hard throws its energy
-        // back into the motor and the mounting. Let it coast down.
+        // FLOAT normally: a 6000 RPM wheel stopped hard throws its energy back
+        // into the motor and the mounting. Normal stops slow it down under
+        // speed control instead (see STOP_RAMP_S). Only B switches to BRAKE.
         flywheel.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.FLOAT);
 
         battery = hardwareMap.voltageSensor.iterator().next();
@@ -202,6 +256,7 @@ public class FlywheelTeleOp extends LinearOpMode {
                 if (gamepad2.dpad_down && !pDown) {
                     targetRpm = Math.max(MIN_RPM, targetRpm - RPM_STEP);
                 }
+                boolean wasOnThisLoop = flywheelOn;
                 if (gamepad2.right_bumper && !pRB) {
                     flywheelOn = !flywheelOn;
                 }
@@ -223,15 +278,79 @@ public class FlywheelTeleOp extends LinearOpMode {
                     maxTestPeakRpm = 0;
                 }
 
+                double actualRpm = ticksPerSecToRpm(flywheel.getVelocity());
+
+                // How to stop. B brakes hard. Turning off with the right
+                // bumper, or letting go of Y while the flywheel is off,
+                // slows the wheel down smoothly instead of cutting power.
+                // B: the same speed-controlled stop, but the target drops
+                // straight to STOP_FLOOR_RPM with no gradual ramp. Measured
+                // 2026-12-11: the motor's own BRAKE took 5.5 s from 3000 RPM,
+                // while speed control slows the wheel at about 3000 RPM/s.
+                if (gamepad2.b) {
+                    if (!(stopping && stopFast) && !braking
+                            && Math.abs(actualRpm) >= STOP_DONE_RPM) {
+                        stopping = true;
+                        stopFast = true;
+                        stopFromRpm = Math.max(0, actualRpm);
+                        stopTimer.reset();
+                    }
+                } else if ((wasOnThisLoop && !flywheelOn)
+                        || (wasMaxTest && !maxTest && !flywheelOn)) {
+                    stopping = true;
+                    stopFast = false;
+                    stopFromRpm = Math.max(0, actualRpm);
+                    stopTimer.reset();
+                }
+                if (flywheelOn || maxTest) {
+                    // Turned back on part way through a stop: carry on from
+                    // wherever the wheel is.
+                    stopping = false;
+                    braking = false;
+                }
+
                 if (maxTest) {
+                    setZeroPower(DcMotor.ZeroPowerBehavior.FLOAT);
                     flywheel.setPower(1.0);
                 } else if (flywheelOn) {
+                    setZeroPower(DcMotor.ZeroPowerBehavior.FLOAT);
                     flywheel.setVelocity(rpmToTicksPerSec(targetRpm));
+                } else if (braking) {
+                    setZeroPower(DcMotor.ZeroPowerBehavior.BRAKE);
+                    flywheel.setPower(0);
+                    if (Math.abs(actualRpm) < STOPPED_RPM) {
+                        braking = false;
+                        setZeroPower(DcMotor.ZeroPowerBehavior.FLOAT);
+                    }
+                } else if (stopping) {
+                    // The target falls in a straight line from the speed the
+                    // wheel had to 0 over STOP_RAMP_S. The wheel is always a
+                    // little faster than the target, so the speed control
+                    // pushes back gently and the wheel follows it down.
+                    // After STOP_RAMP_S the target stays at STOP_FLOOR_RPM and
+                    // the speed control keeps pulling the wheel down until it
+                    // is actually stopped.
+                    double t = stopTimer.seconds();
+                    double rampRpm = stopFast
+                            ? STOP_FLOOR_RPM
+                            : stopFromRpm * (1.0 - t / STOP_RAMP_S);
+                    if (actualRpm < STOP_DONE_RPM) {
+                        stopping = false;
+                        flywheel.setPower(0);
+                    } else if (t >= STOP_TIMEOUT_S) {
+                        // Backstop: still turning, so brake the rest.
+                        stopping = false;
+                        braking = true;
+                        setZeroPower(DcMotor.ZeroPowerBehavior.BRAKE);
+                        flywheel.setPower(0);
+                    } else {
+                        flywheel.setVelocity(rpmToTicksPerSec(Math.max(STOP_FLOOR_RPM, rampRpm)));
+                    }
                 } else {
+                    setZeroPower(DcMotor.ZeroPowerBehavior.FLOAT);
                     flywheel.setPower(0);
                 }
 
-                double actualRpm = ticksPerSecToRpm(flywheel.getVelocity());
                 boolean ready = flywheelOn && !maxTest
                         && Math.abs(actualRpm - targetRpm) <= READY_TOLERANCE_RPM;
 
@@ -291,6 +410,18 @@ public class FlywheelTeleOp extends LinearOpMode {
                 //      a game piece never meets a wheel still spinning up.
                 //   3. Stop it in the finally block below with the flywheel.
 
+                // Diagnostic log for the stop behaviour, read with
+                // adb logcat -s FlywheelDiag. 10 times a second while the
+                // wheel is moving or anything is happening.
+                if (diagTimer.milliseconds() >= 100
+                        && (Math.abs(actualRpm) > 20 || flywheelOn || maxTest)) {
+                    diagTimer.reset();
+                    RobotLog.dd("FlywheelDiag",
+                            "on=%b stop=%b fast=%b brake=%b max=%b target=%.0f rpm=%.0f power=%.2f v=%.2f zp=%s",
+                            flywheelOn, stopping, stopFast, braking, maxTest, targetRpm, actualRpm,
+                            flywheel.getPower(), battery.getVoltage(), zeroPower);
+                }
+
                 showTelemetry(drive, speed, actualRpm, ready);
             }
         } finally {
@@ -306,6 +437,10 @@ public class FlywheelTeleOp extends LinearOpMode {
         String status;
         if (maxTest) {
             status = "*** MAX SPEED TEST (full power) ***";
+        } else if (braking) {
+            status = "BRAKING";
+        } else if (stopping) {
+            status = stopFast ? "STOPPING FAST (B)" : "STOPPING...";
         } else if (!flywheelOn) {
             status = Math.abs(actualRpm) > 50 ? "OFF (coasting down)" : "OFF";
         } else {
@@ -326,6 +461,14 @@ public class FlywheelTeleOp extends LinearOpMode {
                 drive.isFieldCentric() ? "field-centric" : "robot-centric");
         telemetry.addData("Heading", "%.0f deg (GP1 start to re-zero)", drive.getHeadingDeg());
         telemetry.update();
+    }
+
+    /** Change the motor's zero-power behaviour only when it actually changes. */
+    private void setZeroPower(DcMotor.ZeroPowerBehavior z) {
+        if (z != zeroPower) {
+            flywheel.setZeroPowerBehavior(z);
+            zeroPower = z;
+        }
     }
 
     private static double rpmToTicksPerSec(double rpm) {
