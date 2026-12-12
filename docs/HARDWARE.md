@@ -12,9 +12,9 @@ because nothing recorded that it should have been there.
 | Board | Where | Holds |
 |---|---|---|
 | **Control Hub** | Mounted **vertically**, on edge | Four drive motors, the IMU |
-| **Expansion Hub** | Lying flat, below it | The flywheel motor |
+| **Expansion Hub** | Lying flat, below it | The flywheel and the two intake motors |
 
-Two boards because one hub has four motor ports and this robot has five
+Two boards because one hub has four motor ports and this robot has seven
 motors. They are linked by a cable and act as one system.
 
 ---
@@ -28,12 +28,20 @@ motors. They are linked by a cable and act as one system.
 | Control | 2 | front left wheel | `front left` |
 | Control | 3 | front right wheel | `front right` |
 | Expansion | 0 | flywheel (goBILDA 6000 RPM) | `flywheel` |
+| Expansion | 1 | (free) | |
+| Expansion | 2 | intake roller, left end (REV Core Hex) | `left intake` |
+| Expansion | 3 | intake roller, right end (REV Core Hex) | `right intake` |
 
 **The names have spaces in them.** `back left`, not `backLeft`. They must
 match the configuration on the Driver Hub exactly or the code cannot find
 the motor. This has already caused one failure.
 
-The shooter's feeder is not built yet. When it is, add it to this table.
+The intake (added 2026-12-11) is one rubber-band roller driven by two REV Core
+Hex motors, one at each end, facing each other. Their directions in the code
+must always be opposite, or they fight each other. The roller captures a ball
+and carries it to the flywheel. The motors run on power
+cables only, with no encoder. The active configuration on the robot is
+`2026-2027 fly`.
 
 The catapult was removed on 2026-12-10 and the flywheel took its port. The
 catapult code is kept in `archive/catapult-2026/`.
