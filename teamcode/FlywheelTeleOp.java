@@ -31,10 +31,14 @@ import com.qualcomm.robotcore.util.RobotLog;
  *   right bumper      flywheel ON / OFF. OFF slows the wheel to a stop
  *                     smoothly in about STOP_RAMP_S seconds.
  *   dpad up / down    target speed +/- RPM_STEP (tuning, shown on screen)
- *   B                 flywheel STOP - fastest stop, overrides everything
+ *   B                 STOP - flywheel fastest stop and intake off,
+ *                     overrides everything
  *   Y (hold)          MAX SPEED TEST: full power, shows the real top speed.
  *                     Testing only, with nothing loaded. Release to go back.
- *   A                 reserved for the FEEDER (not built yet, does nothing)
+ *   right trigger     HOLD to run the INTAKE in (captures a ball and carries
+ *                     it to the flywheel)
+ *   left trigger      HOLD to run the intake BACKWARDS (clear a jam)
+ *   A                 not used yet
  *
  * The screen also measures each shot: how far the speed dipped when a ball
  * went through, and how long the wheel took to get back to READY. Use those
@@ -101,7 +105,7 @@ public class FlywheelTeleOp extends LinearOpMode {
 
     /**
      * The flywheel counts as "ready" when it is within this many RPM of the
-     * target. The screen shows READY. When a feeder is added, it should only
+     * target. The screen shows READY. If a feeder is added, it should only
      * fire while this is true.
      */
     static final double READY_TOLERANCE_RPM = 100;
@@ -152,12 +156,51 @@ public class FlywheelTeleOp extends LinearOpMode {
      */
     static final double STOPPED_RPM = 50;
 
+    // =================== INTAKE ===================
+    // Two REV Core Hex motors driving ONE roller, one at each end, on Expansion Hub
+    // ports 2 and 3, named "left intake" (port 2) and "right intake" (port 3)
+    // in the robot configuration "2026-2027 fly". Power cables only: no encoder is needed to
+    // run an intake at a set power.
+
+    /**
+     * Which way is "in". BOTH MOTORS DRIVE THE SAME ROLLER, one from each
+     * end, facing each other (seen in a photo of the robot, 2026-12-11).
+     * Facing each other means the same command turns them opposite ways, so
+     * these two settings MUST ALWAYS BE OPPOSITE. If they are the same, the
+     * motors fight each other: the roller barely turns and both motors stall
+     * at full power.
+     *
+     * If the roller turns the wrong way (pushes a ball out on the right
+     * trigger), swap BOTH settings, never just one.
+     *
+     * Roller direction NOT YET CHECKED ON THE ROBOT.
+     */
+    static final DcMotorSimple.Direction INTAKE_LEFT_DIR = DcMotorSimple.Direction.FORWARD;
+    static final DcMotorSimple.Direction INTAKE_RIGHT_DIR = DcMotorSimple.Direction.REVERSE;
+
+    /**
+     * Power while pulling in.
+     *
+     * LOWERED from 1.0 to 0.6 on 2026-12-11: at full power the ball just spun
+     * against the roller instead of being pulled in. If 0.6 still spins the
+     * ball, go lower; if it grabs but is slow, go up in 0.1 steps. If no
+     * speed grabs the ball, the roller is probably not pressing on the ball
+     * hard enough: check its height, which code cannot fix.
+     */
+    static final double INTAKE_IN_POWER = 0.6;
+    /** Power while running backwards to clear a jam. Gentler on purpose. */
+    static final double INTAKE_OUT_POWER = 0.5;
+    /** How far a trigger must be pulled to count as held. */
+    static final double INTAKE_TRIGGER = 0.3;
+
     /** Telemetry refresh, fast enough to watch the speed settle. */
     static final int TELEMETRY_MS = 100;
 
     // =====================================================================
 
     private DcMotorEx flywheel;
+    private DcMotorEx intakeLeft, intakeRight;
+    private String intakeState = "off";
     private VoltageSensor battery;
 
     private boolean flywheelOn = false;
@@ -206,6 +249,16 @@ public class FlywheelTeleOp extends LinearOpMode {
         // speed control instead (see STOP_RAMP_S). Only B switches to BRAKE.
         flywheel.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.FLOAT);
 
+        intakeLeft = hardwareMap.get(DcMotorEx.class, "left intake");
+        intakeRight = hardwareMap.get(DcMotorEx.class, "right intake");
+        intakeLeft.setDirection(INTAKE_LEFT_DIR);
+        intakeRight.setDirection(INTAKE_RIGHT_DIR);
+        for (DcMotorEx m : new DcMotorEx[]{intakeLeft, intakeRight}) {
+            m.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
+            // BRAKE so a half-captured ball is held, not dropped.
+            m.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
+        }
+
         battery = hardwareMap.voltageSensor.iterator().next();
 
         // One bulk read per loop instead of a separate call per sensor.
@@ -217,6 +270,7 @@ public class FlywheelTeleOp extends LinearOpMode {
         telemetry.addLine("Ready. Keep hands clear of the flywheel.");
         telemetry.addData("Battery", "%.2f V", battery.getVoltage());
         telemetry.addLine("GP2 right bumper = flywheel on/off, B = stop");
+        telemetry.addLine("GP2 right trigger = intake in, left trigger = out");
         telemetry.update();
 
         waitForStart();
@@ -402,13 +456,25 @@ public class FlywheelTeleOp extends LinearOpMode {
                     }
                 }
 
-                // ---------- FEEDER (gamepad 2 A) ----------
-                // Not built yet: it may be a motor or a servo. When it is:
-                //   1. Add it to the robot configuration and look it up here,
-                //      next to the flywheel.
-                //   2. Fire on gamepad2.a, but ONLY while `ready` is true, so
-                //      a game piece never meets a wheel still spinning up.
-                //   3. Stop it in the finally block below with the flywheel.
+                // ---------- INTAKE (gamepad 2 triggers) ----------
+                // Hold-to-run: letting go always stops it. B wins over both
+                // triggers. If both triggers are held, in wins.
+                double intakePower;
+                if (gamepad2.b) {
+                    intakePower = 0;
+                    intakeState = "off (B)";
+                } else if (gamepad2.right_trigger > INTAKE_TRIGGER) {
+                    intakePower = INTAKE_IN_POWER;
+                    intakeState = "IN";
+                } else if (gamepad2.left_trigger > INTAKE_TRIGGER) {
+                    intakePower = -INTAKE_OUT_POWER;
+                    intakeState = "OUT (clearing)";
+                } else {
+                    intakePower = 0;
+                    intakeState = "off";
+                }
+                intakeLeft.setPower(intakePower);
+                intakeRight.setPower(intakePower);
 
                 // Diagnostic log for the stop behaviour, read with
                 // adb logcat -s FlywheelDiag. 10 times a second while the
@@ -429,6 +495,8 @@ public class FlywheelTeleOp extends LinearOpMode {
             // including when it ends because of an exception or a stop press.
             drive.stop();
             flywheel.setPower(0);
+            intakeLeft.setPower(0);
+            intakeRight.setPower(0);
         }
     }
 
@@ -454,7 +522,7 @@ public class FlywheelTeleOp extends LinearOpMode {
         telemetry.addData("Max test", maxTest
                 ? String.format("peak %.0f RPM so far", maxTestPeakRpm)
                 : maxTestResult);
-        telemetry.addData("Feeder", "not fitted yet (A reserved)");
+        telemetry.addData("Intake", "%s  (RT in, LT out)", intakeState);
         telemetry.addData("Battery", "%.2f V", battery.getVoltage());
         telemetry.addData("Drive", "%s (%.2f), %s",
                 speed < DRIVE_FULL ? "SLOW" : "normal", speed,
