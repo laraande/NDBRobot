@@ -10,26 +10,31 @@ import org.firstinspires.ftc.robotcore.external.navigation.AngleUnit;
 public class MecanumDrive {
 
     // ===== SETTINGS =====
-    // Measured on the robot with RobotBringUp test 1 on 2026-11-12. Each motor
-    // was run at FORWARD with no direction applied, and the wheel that moved
-    // was noted along with which way it would have driven the robot:
+    // RE-MEASURED 2026-12-11 after the rebuild that added right-angle gears
+    // between the motors and the wheels. A right-angle gear can reverse a
+    // wheel's spin depending on how it is mounted, so all four were checked
+    // again with "0 BringUp" test 1 (each motor at FORWARD, no direction
+    // applied), noting which way each wheel would push the robot:
     //
-    //     front left   spun forward   -> FORWARD
-    //     front right  spun BACKWARD  -> REVERSE
-    //     back left    spun forward   -> FORWARD
-    //     back right   spun forward   -> FORWARD
+    //     front left   (X)  pushed BACKWARD -> REVERSE
+    //     front right  (Y)  pushed forward  -> FORWARD
+    //     back left    (A)  pushed forward  -> FORWARD
+    //     back right   (B)  pushed BACKWARD -> REVERSE
     //
-    // Only the front right is physically reversed. To re-measure after any
-    // rewiring, run "0 BringUp" test 1 again: a wheel that drives the robot
-    // backward needs REVERSE here, one that drives it forward needs FORWARD.
-    static final DcMotorSimple.Direction FL_DIR = DcMotorSimple.Direction.FORWARD;
+    // (Before the gears, on 2026-11-12, only the front right was reversed.)
+    //
+    // To re-measure after any rewiring or gearing change, run "0 BringUp"
+    // test 1 again: a wheel that drives the robot backward needs REVERSE here,
+    // one that drives it forward needs FORWARD.
+    static final DcMotorSimple.Direction FL_DIR = DcMotorSimple.Direction.REVERSE;
     static final DcMotorSimple.Direction BL_DIR = DcMotorSimple.Direction.FORWARD;
-    static final DcMotorSimple.Direction FR_DIR = DcMotorSimple.Direction.REVERSE;
-    static final DcMotorSimple.Direction BR_DIR = DcMotorSimple.Direction.FORWARD;
+    static final DcMotorSimple.Direction FR_DIR = DcMotorSimple.Direction.FORWARD;
+    static final DcMotorSimple.Direction BR_DIR = DcMotorSimple.Direction.REVERSE;
 
     // How the Control Hub is mounted on the robot (field-centric only).
     //
     // Measured on the robot 2026-11-12 with "0 BringUp" test 4, not guessed.
+    // (That IMU test is now test 3: the catapult test was removed.)
     //
     // The Control Hub stands VERTICALLY on edge above the Expansion Hub, with
     // its USB/HDMI port edge facing straight up and its logo face in a
@@ -43,7 +48,7 @@ public class MecanumDrive {
     // when stationary. Left turns read positive, which is what the SDK
     // expects, so this pair is correct.
     //
-    // To re-check after remounting the hub: run test 4, zero with START, turn
+    // To re-check after remounting the hub: run test 3, zero with START, turn
     // left. Positive means these are right. Negative means the logo is 180
     // degrees out (swap LEFT and RIGHT). A heading that barely moves means the
     // logo points along a different axis entirely.

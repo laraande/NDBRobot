@@ -3,7 +3,7 @@
 Print this or keep it on a phone. One person drives, one person writes.
 
 Program on the Driver Station: **`0 BringUp`** (group: Diagnostic).
-It sorts to the top of the list, above `TeleOp2026`.
+It sorts to the top of the list.
 
 Everything it records goes to a CSV on the hub. You do not have to write down
 numbers you can read off the file later — but **do** write down anything the
@@ -21,8 +21,6 @@ robot *did*, because the file cannot see that.
 |---|---|
 | Battery | Charged, and **keep it above 12 V**. Low battery looks exactly like a weak motor. |
 | Robot | **On blocks, wheels off the ground**, for tests 1 and 2 first. |
-| Catapult | Arm **down at home**, nothing loaded, no ball/piece in it. |
-| Space | Clear in front of the catapult. First fire is at 50% power and may still throw. |
 | Config | `2026-2027` active on the Driver Station. |
 
 If the program stops immediately with "HARDWARE NAME NOT FOUND", the active
@@ -89,39 +87,7 @@ On blocks first, then put it on the floor and do it again:
 
 ---
 
-## Test 3 — CATAPULT (gamepad 2)
-
-**This test produces the number the real op mode needs.** Clear the area.
-
-1. Confirm the arm is at home. The screen shows `Position (ticks)` near 0.
-2. **DPAD UP** on gamepad 2 jogs the arm up slowly. Tap it, don't hold it.
-3. Jog until the arm is **where you want the throw to let go**.
-4. Press **X**. The screen now shows `Release point` with a number.
-   **Write that number down:** `release ticks = __________`
-5. Press **B** to bring the arm home.
-6. Press **A** to fire at 50%.
-7. Read `Peak this session` and write both numbers:
-   `peak ticks = ________   peak amps = ________ A`
-
-Do steps 5-7 three times and write the peak amps each time. We need to know
-the spread, not one number.
-
-```
-fire 1: peak ______ A    fire 2: peak ______ A    fire 3: peak ______ A
-```
-
-**Write down what the arm did**, which the log cannot tell us:
-- Did it stop at the release point, or coast past it? How far past?
-- Did it sound like it hit something? Did the robot lift or shift?
-- Did the arm come back to the same place every time?
-
-**Stop if:** the arm goes *down* when you press DPAD UP (motor direction),
-ticks go down while the arm goes up (encoder direction), ticks stay at 0 while
-it moves (encoder not plugged in), or it makes a grinding noise.
-
----
-
-## Test 4 — IMU (on the floor)
+## Test 3 — IMU (on the floor)
 
 Only needed before field-centric driving is turned on.
 
@@ -165,7 +131,4 @@ faces. That is exactly what the fix needs.
 |---|---|
 | Test 1 table | `FL_DIR` / `FR_DIR` / `BL_DIR` / `BR_DIR` in `MecanumDrive` |
 | Test 2 failures | `INVERT_DRIVE` / `INVERT_STRAFE`, or a direction swap |
-| Test 3 release ticks | `DEFAULT_RELEASE_TICKS` in `CatapultOpMode` |
-| Test 3 peak amps | `STALL_CURRENT_A`, set just under the real stall |
-| Test 3 overshoot | `OVERSHOOT_COMP`, to cut power early |
-| Test 4 | `LOGO_DIR` / `USB_DIR`, and whether field-centric can be used |
+| Test 3 | `LOGO_DIR` / `USB_DIR`, and whether field-centric can be used |

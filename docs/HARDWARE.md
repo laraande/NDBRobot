@@ -114,7 +114,7 @@ USB_DIR  = UP      // which way the USB ports face
 These are **measured, not guessed** -- see `MecanumDrive.java` for the
 numbers and how to re-check them.
 
-**If the hub is ever remounted, these must be redone.** Run test 4 of
+**If the hub is ever remounted, these must be redone.** Run test 3 (IMU) of
 `0 BringUp`: zero the heading, turn the robot left, and the number should
 go up. If it goes down, the logo direction is 180 degrees out.
 

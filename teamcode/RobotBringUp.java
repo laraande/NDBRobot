@@ -9,7 +9,6 @@ import com.qualcomm.robotcore.hardware.DcMotorSimple;
 import com.qualcomm.robotcore.util.ElapsedTime;
 import com.qualcomm.robotcore.util.RobotLog;
 
-import org.firstinspires.ftc.robotcore.external.navigation.CurrentUnit;
 import org.firstinspires.ftc.robotcore.internal.system.AppUtil;
 
 import java.io.File;
@@ -28,9 +27,7 @@ import java.util.Locale;
  *
  *   Test 1  WHEELS      Which wheel is which, and which way does each spin?
  *   Test 2  DRIVE       Do the sticks produce the motion the driver expects?
- *   Test 3  CATAPULT    How many ticks is the real release point, and how
- *                       much current does the throw actually draw?
- *   Test 4  IMU         Does the heading increase when the robot turns left?
+ *   Test 3  IMU         Does the heading increase when the robot turns left?
  *
  * Every test logs to /sdcard/FIRST/matchlogs/bringup-<date>.csv on the hub.
  * Retrieve it afterwards with scripts/pull-logs.sh.
@@ -49,12 +46,7 @@ import java.util.Locale;
  *   Test 2 DRIVE:  left stick = translate, right stick X = turn
  *                  RIGHT TRIGGER held = full speed (otherwise 30%)
  *
- *   Test 3 CATAPULT (gamepad 2, so the catapult is never on the drive pad):
- *                  DPAD UP / DOWN = jog the arm slowly
- *                  X = save the arm's current position as the release point
- *                  A = fire at FIRE_POWER_TEST   B = return home
- *
- *   Test 4 IMU:    right stick X = turn in place. Read the heading.
+ *   Test 3 IMU:    right stick X = turn in place. Read the heading.
  *                  OPTIONS = zero the heading
  * ---------------------------------------------------------------------------
  */
@@ -62,22 +54,13 @@ import java.util.Locale;
 public class RobotBringUp extends LinearOpMode {
 
     // Deliberately tame. This program is for finding out what happens,
-    // not for throwing hard or driving fast.
+    // not for driving fast.
     static final double WHEEL_TEST_POWER = 0.30;
     static final double DRIVE_SLOW       = 0.30;
     static final double DRIVE_FULL       = 1.00;
-    // Raised from 0.25 on 2026-11-12: at 0.25 the arm only whined and
-    // twitched, drawing 1-2 A without turning the encoder. A catapult arm
-    // usually works against a spring or tubing, so it needs real power just
-    // to move. Still well under a hard throw.
-    static final double JOG_POWER_TEST   = 0.55;
-    static final double FIRE_POWER_TEST  = 0.50;
-    static final double RETURN_POWER_TEST = 0.35;
-
     static final double LOG_INTERVAL_SEC = 0.05;   // 20 Hz
-    static final int    RETURN_HOME_TICKS = 0;
 
-    private DcMotorEx fl, fr, bl, br, catapult;
+    private DcMotorEx fl, fr, bl, br;
     private MecanumDrive drive;
     private boolean driveIsFieldCentric = false;
 
@@ -87,21 +70,9 @@ public class RobotBringUp extends LinearOpMode {
     private final ElapsedTime logTimer = new ElapsedTime();
 
     private int test = 1;
-    private static final int LAST_TEST = 4;
-
-    // Test 3 state
-    private int releaseTicks = -1;          // -1 = not calibrated yet
-    private int peakTicks = 0;
-    private double peakAmps = 0.0;
-    private boolean firing = false;
-    private final ElapsedTime fireTimer = new ElapsedTime();
+    private static final int LAST_TEST = 3;
 
     private int marks = 0;
-    private boolean wasJogging = false;
-    private boolean jogStalled = false;
-    private int jogStartTicks = 0;
-    private final ElapsedTime jogTimer = new ElapsedTime();
-    static final double JOG_STALL_SEC = 0.6;
     private String lastButtons = "";
 
     @Override
@@ -115,14 +86,13 @@ public class RobotBringUp extends LinearOpMode {
             fr = hardwareMap.get(DcMotorEx.class, "front right");
             bl = hardwareMap.get(DcMotorEx.class, "back left");
             br = hardwareMap.get(DcMotorEx.class, "back right");
-            catapult = hardwareMap.get(DcMotorEx.class, "catapult");
         } catch (IllegalArgumentException e) {
             telemetry.addLine("HARDWARE NAME NOT FOUND");
             telemetry.addLine(e.getMessage());
             telemetry.addLine("");
             telemetry.addLine("Check the active configuration on the Driver");
             telemetry.addLine("Station. Expected: 'front left', 'front right',");
-            telemetry.addLine("'back left', 'back right', 'catapult', 'imu'.");
+            telemetry.addLine("'back left', 'back right', 'imu'.");
             telemetry.update();
             sleep(15000);
             return;
@@ -139,11 +109,6 @@ public class RobotBringUp extends LinearOpMode {
             m.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
             m.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
         }
-        catapult.setDirection(DcMotorSimple.Direction.FORWARD);
-        catapult.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
-        catapult.setMode(DcMotor.RunMode.STOP_AND_RESET_ENCODER);
-        catapult.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
-
         openLog();
 
         telemetry.addLine("BRING-UP  --  put the robot on blocks for test 1");
@@ -160,7 +125,7 @@ public class RobotBringUp extends LinearOpMode {
         logTimer.reset();
 
         boolean lbPrev = false, rbPrev = false, backPrev = false;
-        boolean xPrev = false, aPrev = false, bPrev = false, optPrev = false;
+        boolean optPrev = false;
 
         while (opModeIsActive()) {
 
@@ -170,7 +135,7 @@ public class RobotBringUp extends LinearOpMode {
             // the whole session in test 1 the way it did on 2026-11-12.
             boolean lb = gamepad1.left_bumper  || gamepad1.dpad_left;
             // START is deliberately NOT a next-test control: on a Logitech F310
-            // gamepad1.options IS the START button, and test 4 uses it to zero
+            // gamepad1.options IS the START button, and test 3 uses it to zero
             // the heading. One physical button cannot do both.
             boolean rb = gamepad1.right_bumper || gamepad1.dpad_right;
 
@@ -203,17 +168,6 @@ public class RobotBringUp extends LinearOpMode {
                     driveTest();
                     break;
                 case 3: {
-                    // Edge detect gamepad 2's buttons here, so one press is
-                    // one action no matter how fast the loop runs.
-                    boolean x = gamepad2.x, a = gamepad2.a, b = gamepad2.b;
-                    if (x && !xPrev) saveReleasePoint();
-                    if (a && !aPrev && !firing) startFireTest();
-                    if (b && !bPrev) startReturnTest();
-                    xPrev = x; aPrev = a; bPrev = b;
-                    catapultTest();
-                    break;
-                }
-                case 4: {
                     boolean opt = gamepad1.options;
                     if (opt && !optPrev) zeroHeading();
                     optPrev = opt;
@@ -257,107 +211,7 @@ public class RobotBringUp extends LinearOpMode {
                      scale);
     }
 
-    // ===================== Test 3: catapult =====================
-    // The number this test exists to produce is releaseTicks. Jog the arm to
-    // where the throw should let go, press X, and read it off the screen.
-    private void catapultTest() {
-        int pos = catapult.getCurrentPosition();
-        double amps = catapult.getCurrent(CurrentUnit.AMPS);
-
-        if (pos > peakTicks) peakTicks = pos;
-        if (amps > peakAmps) peakAmps = amps;
-
-        if (firing) {
-            // Cut power at the saved release point, or at a 2 s timeout.
-            if (releaseTicks > 0 && pos >= releaseTicks) {
-                catapult.setPower(0);
-                firing = false;
-                writeRow("FIRE_END", "released at " + pos
-                        + " ticks, peak " + String.format(Locale.US, "%.2f", peakAmps) + " A");
-            } else if (fireTimer.seconds() > 2.0) {
-                catapult.setPower(0);
-                firing = false;
-                writeRow("FIRE_TIMEOUT", "stopped at " + pos + " ticks");
-            }
-            return;
-        }
-
-        // Manual jog. Tracks whether the arm is actually turning, so a motor
-        // that is pushing without moving can be reported instead of left for
-        // the operator to diagnose by ear.
-        boolean jogging = gamepad2.dpad_up || gamepad2.dpad_down;
-        if (jogging) {
-            catapult.setMode(DcMotor.RunMode.RUN_WITHOUT_ENCODER);
-            catapult.setPower(gamepad2.dpad_up ? JOG_POWER_TEST : -JOG_POWER_TEST);
-
-            if (!wasJogging) {
-                jogStartTicks = pos;
-                jogTimer.reset();
-                wasJogging = true;
-                writeRow("JOG_START", "from " + pos + " ticks");
-            }
-
-            // Pushing hard for a while with no tick change at all: either the
-            // arm is stuck or the encoder is not reporting. Cut power so the
-            // motor is not held stalled, and say which it looks like.
-            if (jogTimer.seconds() > JOG_STALL_SEC) {
-                int moved = Math.abs(pos - jogStartTicks);
-                if (moved < 3 && amps > 1.0) {
-                    catapult.setPower(0);
-                    jogStalled = true;
-                    writeRow("JOG_STALL", "no movement in "
-                            + String.format(Locale.US, "%.1f", jogTimer.seconds())
-                            + "s at " + String.format(Locale.US, "%.2f", amps) + " A");
-                    jogTimer.reset();
-                } else if (moved >= 3) {
-                    jogStalled = false;
-                    jogStartTicks = pos;
-                    jogTimer.reset();
-                }
-            }
-        } else {
-            if (wasJogging) {
-                writeRow("JOG_END", "moved "
-                        + (catapult.getCurrentPosition() - jogStartTicks) + " ticks");
-                wasJogging = false;
-                jogStalled = false;
-            }
-            if (catapult.getMode() == DcMotor.RunMode.RUN_WITHOUT_ENCODER) {
-                catapult.setPower(0);
-            }
-        }
-    }
-
-    /** Record where the arm is now as the release point. The whole reason
-     *  test 3 exists is to produce this number. */
-    private void saveReleasePoint() {
-        releaseTicks = catapult.getCurrentPosition();
-        writeRow("CALIBRATE", "release point saved at " + releaseTicks + " ticks");
-    }
-
-    private void startFireTest() {
-        if (releaseTicks <= 0) {
-            writeRow("FIRE_REFUSED", "no release point saved yet - press X first");
-            return;
-        }
-        peakAmps = 0;
-        catapult.setMode(DcMotor.RunMode.RUN_USING_ENCODER);
-        catapult.setPower(FIRE_POWER_TEST);
-        fireTimer.reset();
-        firing = true;
-        writeRow("FIRE_START", "target " + releaseTicks + " ticks at power "
-                + FIRE_POWER_TEST);
-    }
-
-    private void startReturnTest() {
-        firing = false;
-        catapult.setTargetPosition(RETURN_HOME_TICKS);
-        catapult.setMode(DcMotor.RunMode.RUN_TO_POSITION);
-        catapult.setPower(RETURN_POWER_TEST);
-        writeRow("RETURN", "returning to " + RETURN_HOME_TICKS);
-    }
-
-    // ===================== Test 4: IMU =====================
+    // ===================== Test 3: IMU =====================
     private void imuTest() {
         ensureDrive(true);
         drive.drive(0, 0, gamepad1.right_stick_x, DRIVE_SLOW);
@@ -412,8 +266,6 @@ public class RobotBringUp extends LinearOpMode {
     private void allStop() {
         if (drive != null) drive.stop();
         for (DcMotorEx m : new DcMotorEx[]{fl, fr, bl, br}) m.setPower(0);
-        catapult.setPower(0);
-        firing = false;
     }
 
     private void showTelemetry() {
@@ -442,25 +294,6 @@ public class RobotBringUp extends LinearOpMode {
                         gamepad1.right_stick_x);
                 break;
             case 3:
-                telemetry.addLine("GAMEPAD 2. DPAD jogs, X saves release, A fires, B homes.");
-                telemetry.addData("Position (ticks)", catapult.getCurrentPosition());
-                telemetry.addData("Release point", releaseTicks < 0
-                        ? "NOT SAVED - jog up, then press X" : releaseTicks);
-                telemetry.addData("Current (A)", "%.2f",
-                        catapult.getCurrent(CurrentUnit.AMPS));
-                telemetry.addData("Peak this session", "%d ticks, %.2f A",
-                        peakTicks, peakAmps);
-                telemetry.addData("Firing", firing);
-                if (jogStalled) {
-                    telemetry.addLine("");
-                    telemetry.addLine(">>> MOTOR PUSHING BUT NOT TURNING <<<");
-                    telemetry.addLine("Power cut to protect the motor.");
-                    telemetry.addLine("Either the arm is stuck, or the encoder");
-                    telemetry.addLine("cable is not plugged in. Let go of the");
-                    telemetry.addLine("dpad, then watch the arm as you tap it.");
-                }
-                break;
-            case 4:
                 telemetry.addLine("Right stick X turns in place.");
                 telemetry.addLine("Press START (the OPTIONS button) to zero.");
                 telemetry.addLine("Turning LEFT should make the heading go UP.");
@@ -481,8 +314,7 @@ public class RobotBringUp extends LinearOpMode {
         switch (test) {
             case 1: return "WHEELS";
             case 2: return "DRIVE";
-            case 3: return "CATAPULT";
-            case 4: return "IMU";
+            case 3: return "IMU";
             default: return "?";
         }
     }
@@ -501,8 +333,7 @@ public class RobotBringUp extends LinearOpMode {
                     .format(new Date());
             File f = new File(dir, "bringup-" + stamp + ".csv");
             log = new FileWriter(f);
-            log.write("time_s,test,event,note,fl,fr,bl,br,"
-                    + "cat_ticks,cat_amps,release_ticks,heading_deg\n");
+            log.write("time_s,test,event,note,fl,fr,bl,br,heading_deg\n");
             log.flush();
             logPath = f.getName();
         } catch (IOException e) {
@@ -522,12 +353,9 @@ public class RobotBringUp extends LinearOpMode {
         if (log == null) return;
         try {
             log.write(String.format(Locale.US,
-                    "%.3f,%d,%s,%s,%.2f,%.2f,%.2f,%.2f,%d,%.2f,%d,%.1f\n",
+                    "%.3f,%d,%s,%s,%.2f,%.2f,%.2f,%.2f,%.1f\n",
                     runTime.seconds(), test, event, note.replace(',', ';'),
                     fl.getPower(), fr.getPower(), bl.getPower(), br.getPower(),
-                    catapult.getCurrentPosition(),
-                    catapult.getCurrent(CurrentUnit.AMPS),
-                    releaseTicks,
                     drive == null ? 0.0 : drive.getHeadingDeg()));
             // Flushed every row: a bring-up run usually ends with the stop
             // button or a battery pull, and an unflushed buffer is a lost run.
