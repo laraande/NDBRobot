@@ -6,6 +6,7 @@ import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 import com.qualcomm.robotcore.hardware.DcMotor;
 import com.qualcomm.robotcore.hardware.DcMotorEx;
 import com.qualcomm.robotcore.hardware.DcMotorSimple;
+import com.qualcomm.robotcore.hardware.Servo;
 import com.qualcomm.robotcore.hardware.VoltageSensor;
 import com.qualcomm.robotcore.util.ElapsedTime;
 import com.qualcomm.robotcore.util.RobotLog;
@@ -38,6 +39,8 @@ import com.qualcomm.robotcore.util.RobotLog;
  *   right trigger     HOLD to run the INTAKE in (captures a ball and carries
  *                     it to the flywheel)
  *   left trigger      HOLD to run the intake BACKWARDS (clear a jam)
+ *   dpad left / right AIM servo -/+ AIM_STEP (tuning, shown on screen). The
+ *                     servo holds that position for the rest of the match.
  *   A                 not used yet
  *
  * The screen also measures each shot: how far the speed dipped when a ball
@@ -193,6 +196,22 @@ public class FlywheelTeleOp extends LinearOpMode {
     /** How far a trigger must be pulled to count as held. */
     static final double INTAKE_TRIGGER = 0.3;
 
+    // =================== AIM ===================
+    /**
+     * Where the aim servo ("angle servo", Expansion Hub servo port 0) is held,
+     * 0.0 to 1.0. Set when START is pressed and held there the whole match.
+     *
+     * SET 2026-12-11 to 0.38: found on the robot with gamepad 2 dpad
+     * left/right and confirmed as the right aim. To change it, adjust with
+     * the dpad, read "Aim" off the screen, write it here and rebuild.
+     *
+     * A servo only holds while the program runs. Before START, and with the
+     * robot off, it can be pushed by hand.
+     */
+    static final double AIM_POSITION = 0.38;
+    /** How much one dpad press moves the aim. */
+    static final double AIM_STEP = 0.02;
+
     /** Telemetry refresh, fast enough to watch the speed settle. */
     static final int TELEMETRY_MS = 100;
 
@@ -200,6 +219,8 @@ public class FlywheelTeleOp extends LinearOpMode {
 
     private DcMotorEx flywheel;
     private DcMotorEx intakeLeft, intakeRight;
+    private Servo aim;
+    private double aimPosition = AIM_POSITION;
     private String intakeState = "off";
     private VoltageSensor battery;
 
@@ -259,6 +280,10 @@ public class FlywheelTeleOp extends LinearOpMode {
             m.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
         }
 
+        // Looked up now, but NOT moved until START: nothing on the robot
+        // should move during INIT.
+        aim = hardwareMap.get(Servo.class, "angle servo");
+
         battery = hardwareMap.voltageSensor.iterator().next();
 
         // One bulk read per loop instead of a separate call per sensor.
@@ -275,8 +300,12 @@ public class FlywheelTeleOp extends LinearOpMode {
 
         waitForStart();
 
+        // Lock the aim. From here the servo holds this position.
+        aim.setPosition(aimPosition);
+
         // Previous-frame button states, for rising-edge detection.
         boolean pRB = false, pUp = false, pDown = false;
+        boolean pAimL = false, pAimR = false;
         boolean wasOn = false;
         double lastTarget = targetRpm;
         boolean pBack = false, pStart = false;
@@ -456,6 +485,19 @@ public class FlywheelTeleOp extends LinearOpMode {
                     }
                 }
 
+                // ---------- AIM (gamepad 2 dpad left / right) ----------
+                // One step per press. The servo holds wherever it is left.
+                if (gamepad2.dpad_right && !pAimR) {
+                    aimPosition = Math.min(1.0, aimPosition + AIM_STEP);
+                    aim.setPosition(aimPosition);
+                }
+                if (gamepad2.dpad_left && !pAimL) {
+                    aimPosition = Math.max(0.0, aimPosition - AIM_STEP);
+                    aim.setPosition(aimPosition);
+                }
+                pAimR = gamepad2.dpad_right;
+                pAimL = gamepad2.dpad_left;
+
                 // ---------- INTAKE (gamepad 2 triggers) ----------
                 // Hold-to-run: letting go always stops it. B wins over both
                 // triggers. If both triggers are held, in wins.
@@ -523,6 +565,7 @@ public class FlywheelTeleOp extends LinearOpMode {
                 ? String.format("peak %.0f RPM so far", maxTestPeakRpm)
                 : maxTestResult);
         telemetry.addData("Intake", "%s  (RT in, LT out)", intakeState);
+        telemetry.addData("Aim", "%.2f  (dpad L/R, code has %.2f)", aimPosition, AIM_POSITION);
         telemetry.addData("Battery", "%.2f V", battery.getVoltage());
         telemetry.addData("Drive", "%s (%.2f), %s",
                 speed < DRIVE_FULL ? "SLOW" : "normal", speed,

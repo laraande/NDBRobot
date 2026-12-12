@@ -6,6 +6,7 @@
             <goBILDA5202SeriesMotor name="flywheel" port="0" />
             <RevRoboticsCoreHexMotor name="left intake" port="2" />
             <RevRoboticsCoreHexMotor name="right intake" port="3" />
+            <Servo name="angle servo" port="0" />
         </LynxModule>
         <LynxModule name="Control Hub" port="173">
             <goBILDA5202SeriesMotor name="back left" port="0" />
